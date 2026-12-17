@@ -8,7 +8,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.derivedStateOf
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -66,6 +69,7 @@ private val LineAfter = Color(0xFF999696)
 private val RingAfter = Color(0xFF666666)
 private val RingChosen = Color(0xFF891313)
 private val RingEnd = Color(0xFF423E3E)
+private val PillYellow = Color(0xFFFFFF00)
 
 /** Real time of every stop: before the chosen one the scheduled time, from it on scheduled +
  *  the departure's signed delay (seconds). */
@@ -79,11 +83,18 @@ fun tripRealTimes(stops: List<TripStop>, fromSeq: Int, delay: Duration?): List<Z
 fun tripMinutes(stops: List<TripStop>, fromSeq: Int, delay: Duration?, now: ZonedDateTime): List<Long> =
     tripRealTimes(stops, fromSeq, delay).map { minutesFromNow(now, it) }
 
-/** Text beside every stop: the real « HH:mm » in absolute mode (scheduled + delay from the chosen
- *  stop on, like the minutes), minutes from now otherwise. */
+/** Text beside every stop: the scheduled « HH:mm » in absolute mode (the delay goes in
+ *  [tripPills], as in the departures list), minutes from now otherwise. */
 fun tripLabels(stops: List<TripStop>, fromSeq: Int, delay: Duration?, now: ZonedDateTime, absolute: Boolean): List<String> =
-    if (absolute) tripRealTimes(stops, fromSeq, delay).map { formatClock(it) }
+    if (absolute) stops.map { formatClock(it.scheduled) }
     else tripMinutes(stops, fromSeq, delay, now).map { formatMinutes(it) }
+
+/** Delay pill under the time of every stop (« +3' », see [delayPill]): absolute mode only, from
+ *  the chosen stop on, null elsewhere and without real-time data. */
+fun tripPills(stops: List<TripStop>, fromSeq: Int, delay: Duration?, absolute: Boolean): List<String?> {
+    val pill = if (absolute) delayPill(delay) else null
+    return stops.map { if (it.seq >= fromSeq) pill else null }
+}
 
 /** True when the trip ids of a route were issued by another database than [repoVersion]: trip ids
  *  are only meaningful inside one database, so the screen must not reload them. */
@@ -157,6 +168,7 @@ fun TripScreen(
         val stops = data?.stops ?: return@AppScaffold
         val minutes = remember(stops, fromSeq, delay, current) { tripMinutes(stops, fromSeq, delay, current) }
         val labels = remember(stops, fromSeq, delay, current, absolute) { tripLabels(stops, fromSeq, delay, current, absolute) }
+        val pills = remember(stops, fromSeq, delay, absolute) { tripPills(stops, fromSeq, delay, absolute) }
         val chosen = stops.indexOfFirst { it.seq == fromSeq }
         val state = rememberLazyListState()
         val peek = with(LocalDensity.current) { 55.dp.roundToPx() }
@@ -175,7 +187,7 @@ fun TripScreen(
             LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("trip-list"), state = state) {
                 itemsIndexed(stops, key = { _, s -> s.seq }) { i, s ->
                     TripRow(
-                        s, labels[i], isChosen = i == chosen, isFirst = i == 0, isTerminus = i == stops.lastIndex,
+                        s, labels[i], pills[i], isDelayed(delay), isChosen = i == chosen, isFirst = i == 0, isTerminus = i == stops.lastIndex,
                         beforeChosen = chosen >= 0 && i < chosen, passed = minutes[i] < 0,
                         onClick = { navController.navigate(Routes.stop(s.stop.stop.id)) },
                     )
@@ -191,7 +203,7 @@ fun TripScreen(
 
 @Composable
 private fun TripRow(
-    s: TripStop, time: String, isChosen: Boolean, isFirst: Boolean, isTerminus: Boolean,
+    s: TripStop, time: String, pill: String?, delayed: Boolean, isChosen: Boolean, isFirst: Boolean, isTerminus: Boolean,
     beforeChosen: Boolean, passed: Boolean, onClick: () -> Unit,
 ) {
     val bg = when {
@@ -215,8 +227,22 @@ private fun TripRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // 46 + 30 dp: room for « 14:05 » left of the ring (which starts at about 49 dp)
-        Box(Modifier.width(46.dp), contentAlignment = Alignment.Center) {
+        Column(Modifier.width(46.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(time, color = fg, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+            if (pill != null) {
+                // same colours as the pill of the departures list: blue, yellow text when delayed
+                Box(
+                    Modifier.padding(top = 2.dp).height(17.dp).clip(RoundedCornerShape(4.dp))
+                        .background(if (grey) Colors.Disabled else Colors.MinutesBottom)
+                        .padding(horizontal = 4.dp).testTag("trip-delay-badge"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        pill, color = if (delayed && !grey) PillYellow else Color.White,
+                        fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+                    )
+                }
+            }
         }
         Box(Modifier.width(30.dp))
         Column(Modifier.weight(1f).padding(end = 8.dp)) {

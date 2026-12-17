@@ -37,8 +37,16 @@ class TripMinutesTest {
         assertEquals(listOf(t0, t0.plusSeconds(120), t0.plusSeconds(540), t0.plusSeconds(599), t0.plusSeconds(4140)), real)
     }
 
-    @Test fun absoluteModeShowsRealClockTimes() =
-        assertEquals(listOf("12:00", "12:02", "12:09", "12:09", "13:09"), tripLabels(trip, 3, Duration.ofMinutes(4), t0, absolute = true))
+    @Test fun absoluteModeShowsScheduledClockTimes() =
+        assertEquals(listOf("12:00", "12:02", "12:05", "12:05", "13:05"), tripLabels(trip, 3, Duration.ofMinutes(4), t0, absolute = true))
+
+    @Test fun absoluteModePillFromChosenStopOn() =
+        assertEquals(listOf(null, null, "+4'", "+4'", "+4'"), tripPills(trip, 3, Duration.ofMinutes(4), absolute = true))
+
+    @Test fun noPillWithoutRealTimeOrInMinutesMode() {
+        assertEquals(List<String?>(5) { null }, tripPills(trip, 3, null, absolute = true))
+        assertEquals(List<String?>(5) { null }, tripPills(trip, 3, Duration.ofMinutes(4), absolute = false))
+    }
 
     @Test fun minutesModeLabels() =
         assertEquals(listOf("0'", "2'", "5'", "5'", "1h05'"), tripLabels(trip, 3, null, t0, absolute = false))
