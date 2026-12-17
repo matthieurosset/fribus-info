@@ -27,9 +27,12 @@ fun minutesFromNow(now: ZonedDateTime, real: ZonedDateTime): Long =
 fun formatMinutes(m: Long): String =
     if (m >= 60) "${m / 60}h${"%02d".format(m % 60)}'" else "$m'"
 
+/** « HH:mm » in Zurich time. */
+fun formatClock(t: ZonedDateTime): String = t.withZoneSameInstant(zurich).format(clock)
+
 /** Text of the time button: scheduled « HH:mm » in absolute mode, minutes from now otherwise. */
 fun departureLabel(dep: Departure, now: ZonedDateTime, absolute: Boolean, delay: Duration?): String =
-    if (absolute) dep.scheduled.withZoneSameInstant(zurich).format(clock)
+    if (absolute) formatClock(dep.scheduled)
     else formatMinutes(minutesFromNow(now, realTime(dep, delay)))
 
 /** Pill of the absolute mode: « +3' », « +0' », « -2' »; null without real-time data. */

@@ -98,7 +98,8 @@ class BuildTest(unittest.TestCase):
     def test_service_exceptions_only_for_used_services(self):
         self.assertEqual(self.q("SELECT count(*) FROM service"), [(2,)])
         exc = sorted(self.q("SELECT date, type FROM service_exception"))
-        self.assertEqual(exc, [(20261224, 2), (20271225, 1)])
+        # TZ (2026-01-01) is unused; feed 1's 2026-12-24 falls in feed 2's period and is cut
+        self.assertEqual(exc, [(20271225, 1)])
 
     def test_stop_line_lists_lines_per_stop(self):
         rows = self.q("""SELECT l.label FROM stop_line sl JOIN line l ON l.id=sl.line_id
@@ -202,6 +203,50 @@ class BuildDateFilterTest(unittest.TestCase):
         self.assertEqual(lines_at("20260818")[0], 1)
         self.assertEqual(lines_at("20260902")[0], 1)
         self.assertEqual(lines_at("20260903")[0], 0)
+
+
+class OverlappingFeedsTest(unittest.TestCase):
+    """The current-year file runs a few days past the December timetable change: from the
+    first date of the next feed, only the next feed may be used (else every trip is doubled)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.a = os.path.join(self.tmp.name, "a.zip")
+        self.b = os.path.join(self.tmp.name, "b.zip")
+        fixture_gtfs.write_fixture_gtfs(self.a, feed=1, overlap=True)
+        fixture_gtfs.write_fixture_gtfs(self.b, feed=2)
+        with open(LINES_JSON, encoding="utf-8") as f:
+            self.cfg = json.load(f)
+
+    def run_build(self, build_date, paths=None):
+        out = os.path.join(self.tmp.name, "t%s.db" % build_date)
+        bt.build(paths or [self.a, self.b], self.cfg, out, build_date=build_date)
+        db = sqlite3.connect(out)
+        self.addCleanup(db.close)
+        return db
+
+    def test_older_feed_cut_the_day_before_the_next_one(self):
+        db = self.run_build("20261210")
+        self.assertEqual(db.execute(
+            "SELECT DISTINCT s.\"end\" FROM trip t JOIN service s ON s.id = t.service_id "
+            "WHERE t.headsign = 'Marly Gare'").fetchall(), [(20261212,)])
+        # the added date inside the next feed's period is dropped too
+        self.assertEqual(db.execute(
+            "SELECT count(*) FROM service_exception WHERE date = 20261219").fetchone(), (0,))
+        self.assertIn(("Marly Centre",), db.execute("SELECT headsign FROM trip").fetchall())
+
+    def test_older_feed_dropped_once_the_next_one_has_started(self):
+        db = self.run_build("20261215")
+        heads = {r[0] for r in db.execute("SELECT headsign FROM trip")}
+        self.assertNotIn("Marly Gare", heads)
+        self.assertIn("Marly Centre", heads)
+
+    def test_single_feed_not_cut(self):
+        db = self.run_build("20261215", [self.a])
+        self.assertEqual(db.execute(
+            "SELECT DISTINCT s.\"end\" FROM trip t JOIN service s ON s.id = t.service_id "
+            "WHERE t.headsign = 'Marly Gare'").fetchall(), [(20261217,)])
 
 
 class FrequenciesTest(unittest.TestCase):

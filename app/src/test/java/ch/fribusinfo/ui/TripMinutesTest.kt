@@ -37,6 +37,12 @@ class TripMinutesTest {
         assertEquals(listOf(t0, t0.plusSeconds(120), t0.plusSeconds(540), t0.plusSeconds(599), t0.plusSeconds(4140)), real)
     }
 
+    @Test fun absoluteModeShowsRealClockTimes() =
+        assertEquals(listOf("12:00", "12:02", "12:09", "12:09", "13:09"), tripLabels(trip, 3, Duration.ofMinutes(4), t0, absolute = true))
+
+    @Test fun minutesModeLabels() =
+        assertEquals(listOf("0'", "2'", "5'", "5'", "1h05'"), tripLabels(trip, 3, null, t0, absolute = false))
+
     @Test fun negativeDelayShiftsBack() =
         assertEquals(trip.map { it.scheduled.minusSeconds(180) }, tripRealTimes(trip, 1, Duration.ofMinutes(-3)))
 }

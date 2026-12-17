@@ -79,6 +79,12 @@ fun tripRealTimes(stops: List<TripStop>, fromSeq: Int, delay: Duration?): List<Z
 fun tripMinutes(stops: List<TripStop>, fromSeq: Int, delay: Duration?, now: ZonedDateTime): List<Long> =
     tripRealTimes(stops, fromSeq, delay).map { minutesFromNow(now, it) }
 
+/** Text beside every stop: the real « HH:mm » in absolute mode (scheduled + delay from the chosen
+ *  stop on, like the minutes), minutes from now otherwise. */
+fun tripLabels(stops: List<TripStop>, fromSeq: Int, delay: Duration?, now: ZonedDateTime, absolute: Boolean): List<String> =
+    if (absolute) tripRealTimes(stops, fromSeq, delay).map { formatClock(it) }
+    else tripMinutes(stops, fromSeq, delay, now).map { formatMinutes(it) }
+
 /** True when the trip ids of a route were issued by another database than [repoVersion]: trip ids
  *  are only meaningful inside one database, so the screen must not reload them. */
 fun tripRouteIsStale(routeVersion: String, repoVersion: String): Boolean = routeVersion != repoVersion
@@ -96,6 +102,7 @@ fun TripScreen(
     navController: NavController,
     repository: TimetableRepository?,
     version: String,
+    absolute: Boolean = false,
     now: () -> ZonedDateTime = { ZonedDateTime.now(java.time.ZoneId.of("Europe/Zurich")) },
 ) {
     var data by remember { mutableStateOf<TripData?>(null) }
@@ -149,6 +156,7 @@ fun TripScreen(
     ) {
         val stops = data?.stops ?: return@AppScaffold
         val minutes = remember(stops, fromSeq, delay, current) { tripMinutes(stops, fromSeq, delay, current) }
+        val labels = remember(stops, fromSeq, delay, current, absolute) { tripLabels(stops, fromSeq, delay, current, absolute) }
         val chosen = stops.indexOfFirst { it.seq == fromSeq }
         val state = rememberLazyListState()
         val peek = with(LocalDensity.current) { 55.dp.roundToPx() }
@@ -167,7 +175,7 @@ fun TripScreen(
             LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("trip-list"), state = state) {
                 itemsIndexed(stops, key = { _, s -> s.seq }) { i, s ->
                     TripRow(
-                        s, formatMinutes(minutes[i]), isChosen = i == chosen, isFirst = i == 0, isTerminus = i == stops.lastIndex,
+                        s, labels[i], isChosen = i == chosen, isFirst = i == 0, isTerminus = i == stops.lastIndex,
                         beforeChosen = chosen >= 0 && i < chosen, passed = minutes[i] < 0,
                         onClick = { navController.navigate(Routes.stop(s.stop.stop.id)) },
                     )
@@ -183,7 +191,7 @@ fun TripScreen(
 
 @Composable
 private fun TripRow(
-    s: TripStop, minutes: String, isChosen: Boolean, isFirst: Boolean, isTerminus: Boolean,
+    s: TripStop, time: String, isChosen: Boolean, isFirst: Boolean, isTerminus: Boolean,
     beforeChosen: Boolean, passed: Boolean, onClick: () -> Unit,
 ) {
     val bg = when {
@@ -206,10 +214,11 @@ private fun TripRow(
             .padding(end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(40.dp), contentAlignment = Alignment.Center) {
-            Text(minutes, color = fg, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        // 46 + 30 dp: room for « 14:05 » left of the ring (which starts at about 49 dp)
+        Box(Modifier.width(46.dp), contentAlignment = Alignment.Center) {
+            Text(time, color = fg, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
         }
-        Box(Modifier.width(36.dp))
+        Box(Modifier.width(30.dp))
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
             Text(
                 s.stop.stop.name, modifier = Modifier.offset(y = (-2.5).dp), fontSize = 17.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold,

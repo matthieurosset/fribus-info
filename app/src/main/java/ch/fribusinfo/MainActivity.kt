@@ -80,6 +80,7 @@ private fun App() {
             val app = LocalContext.current.applicationContext as FriBusApp
             val repo by app.timetable.repository.collectAsState()
             val d = entry.arguments!!.getInt("serviceDate")
+            val absolute by app.favorites.absoluteTime.collectAsState()
             TripScreen(
                 entry.arguments!!.getLong("tripId"),
                 java.time.LocalDate.of(d / 10000, d / 100 % 100, d % 100),
@@ -88,6 +89,7 @@ private fun App() {
                 nav,
                 repo,
                 entry.arguments!!.getString("version").orEmpty(),
+                absolute,
             )
         }
     }

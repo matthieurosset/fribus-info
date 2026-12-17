@@ -46,7 +46,7 @@ ROUTES = [
 # Feed 2 reuses the very same service_id and trip_id strings with other content.
 
 
-def _feed(n, extras, agency791=False, frequencies=False):
+def _feed(n, extras, agency791=False, frequencies=False, overlap=False):
     d = 0 if n == 1 else 600  # feed 2 runs 10 minutes later
     def hm(base_h, base_m, extra=0):
         s = base_h * 3600 + base_m * 60 + d + extra
@@ -86,6 +86,11 @@ def _feed(n, extras, agency791=False, frequencies=False):
         calendar = [("TA", 1, 1, 1, 1, 1, 0, 0, 20251214, 20261212),
                     ("TZ", 1, 1, 1, 1, 1, 1, 1, 20200101, 20300101)]
         dates = [("TA", 20261224, 2), ("TZ", 20260101, 2)]
+        if overlap:
+            # as in the real current-year file: runs on past the timetable change (2026-12-13),
+            # with an added Saturday inside the next feed's period
+            calendar[0] = ("TA", 1, 1, 1, 1, 1, 0, 0, 20251214, 20261217)
+            dates.append(("TA", 20261219, 1))
         if extras:
             calendar += [("TOLD", 1, 1, 1, 1, 1, 1, 1, 20250101, 20260301),
                          ("TEDGE", 1, 1, 1, 1, 1, 1, 1, 20260101, 20260331),
@@ -105,11 +110,12 @@ def _csv(header, rows):
     return ("﻿" + buf.getvalue()).encode("utf-8")
 
 
-def write_fixture_gtfs(path, feed=1, extras=False, agency791=False, frequencies=False):
+def write_fixture_gtfs(path, feed=1, extras=False, agency791=False, frequencies=False, overlap=False):
     """Write a small GTFS zip. feed=1 is the current year, feed=2 the next one
     (same service_id / trip_id strings, different calendars and times).
-    extras=True adds three feed-1 trips with services that expire at different dates."""
-    trips, calendar, dates = _feed(feed, extras, agency791, frequencies)
+    extras=True adds three feed-1 trips with services that expire at different dates.
+    overlap=True makes feed 1 run past the first date of feed 2."""
+    trips, calendar, dates = _feed(feed, extras, agency791, frequencies, overlap)
     routes = ROUTES + ([("r3", "791", "3", "", "B", 700)] if agency791 else [])
     trip_rows, st_rows = [], []
     for route, service, tid, headsign, sts in trips:

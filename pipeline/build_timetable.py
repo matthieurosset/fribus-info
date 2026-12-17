@@ -107,9 +107,40 @@ def _is_active(cal, exceptions, lo, hi=None):
     return False
 
 
+def _ymd(i):
+    return datetime.datetime.strptime(str(i), "%Y%m%d").date()
+
+
+def _feed_start(path, agencies, line_by_gtfs):
+    """First date (date) served by the kept lines in a feed, None if it serves none."""
+    with zipfile.ZipFile(path) as zf:
+        routes = {r["route_id"] for r in _rows(zf, "routes.txt")
+                  if r["agency_id"] in agencies and r["route_short_name"] in line_by_gtfs}
+        wanted = {r["service_id"] for r in _rows(zf, "trips.txt") if r["route_id"] in routes}
+        dates = [int(r["start_date"]) for r in _rows(zf, "calendar.txt") if r["service_id"] in wanted]
+        dates += [int(r["date"]) for r in _rows(zf, "calendar_dates.txt")
+                  if r["service_id"] in wanted and r["exception_type"] == "1"]
+    return _ymd(min(dates)) if dates else None
+
+
+def _clip(cal, exc, until):
+    """Calendar and exceptions of a service cut after `until` (date; None = no cut)."""
+    if until is None:
+        return cal, exc
+    u = int(until.strftime("%Y%m%d"))
+    if cal:
+        start, end, days = cal
+        cal = (start, min(end, u), days)
+    return cal, [(d, t) for d, t in exc if d <= u]
+
+
 def build(gtfs_paths, lines_cfg, out_path, build_date=None):
     """build_date: 'YYYYMMDD' (default: today in Europe/Zurich). Trips whose service has no
-    active date on or after build_date - 1 day are dropped."""
+    active date on or after build_date - 1 day are dropped.
+
+    Feeds are given oldest first. A feed often runs a few days past the start of the next one
+    (the current-year file goes on after the December timetable change): from the first date
+    of a later feed, that later feed alone is used, so no trip is listed twice."""
     day = (datetime.datetime.strptime(build_date, "%Y%m%d").date() if build_date
            else today_zurich())
     cutoff = day - datetime.timedelta(days=1)
@@ -129,8 +160,15 @@ def build(gtfs_paths, lines_cfg, out_path, build_date=None):
     next_trip = next_service = 1
     starts, ends = [], []
 
+    # last date each feed may serve: the day before the first date of any later feed
+    feed_starts = [_feed_start(p, agencies, line_by_gtfs) for p in gtfs_paths]
+    untils = []
+    for i in range(len(gtfs_paths)):
+        later = [s for s in feed_starts[i + 1:] if s is not None]
+        untils.append(min(later) - datetime.timedelta(days=1) if later else None)
+
     with db:
-        for path in gtfs_paths:
+        for path, until in zip(gtfs_paths, untils):
             # ids are remapped per feed: service_map / trip_map are local to each feed
             with zipfile.ZipFile(path) as zf:
                 stop_map = _resolve_stops(zf)
@@ -159,6 +197,13 @@ def build(gtfs_paths, lines_cfg, out_path, build_date=None):
                     if r["service_id"] in wanted:
                         exc.setdefault(r["service_id"], []).append(
                             (int(r["date"]), int(r["exception_type"])))
+                # dates taken over by a later feed are removed here
+                for g in wanted:
+                    c, e = _clip(cal.get(g), exc.get(g, []), until)
+                    if c:
+                        cal[g] = c
+                    if g in exc:
+                        exc[g] = e
                 live = {g for g in wanted if _is_active(cal.get(g), exc.get(g, []), cutoff)}
                 # services running in the near window: only those feed the stop -> line badges
                 near = {g for g in live
